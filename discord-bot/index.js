@@ -13,10 +13,7 @@ const client = new Client({ intents: [GatewayIntentBits.Guilds] });
 const shareCommand = new SlashCommandBuilder()
   .setName("share")
   .setDescription("Share a link to Nightfall Links")
-  .addStringOption(o => o.setName("url").setDescription("The https:// or http:// link").setRequired(true))
-  .addStringOption(o => o.setName("category").setDescription("A Nightfall Links category").setRequired(true))
-  .addStringOption(o => o.setName("title").setDescription("A short title").setRequired(false))
-  .addStringOption(o => o.setName("description").setDescription("Why is this link useful?").setRequired(false));
+  .addStringOption(o => o.setName("url").setDescription("The https:// or http:// link").setRequired(true));
 
 async function register() {
   const rest = new REST({ version: "10" }).setToken(process.env.DISCORD_BOT_TOKEN);
@@ -39,19 +36,19 @@ client.on("interactionCreate", async interaction => {
     try { parsed = new URL(rawUrl); } catch { throw new Error("That URL is not valid. Include https://"); }
     if (!["http:", "https:"].includes(parsed.protocol)) throw new Error("Only http:// and https:// links are accepted.");
 
-    const categoryName = interaction.options.getString("category", true).trim().slice(0, 32);
-    if (!categoryName) throw new Error("Please provide a category.");
-    const title = (interaction.options.getString("title") || parsed.hostname.replace(/^www\./, "")).trim().slice(0, 100);
-    const description = (interaction.options.getString("description") || "").trim().slice(0, 220);
+    // The Discord command intentionally asks only for a URL.
+    // Keep the current database schema compatible with a default category and generated title.
+    const categoryName = "General";
+    const title = parsed.hostname.replace(/^www\\./, "").slice(0, 100) || "Shared link";
 
     const { data: category, error: categoryError } = await db
       .from("categories").upsert({ name: categoryName }, { onConflict: "name" }).select("id").single();
     if (categoryError) throw categoryError;
 
-    const { data: link, error } = await db.from("links").insert({
-      title, url: parsed.href, description, category_id: category.id,
+    const { error } = await db.from("links").insert({
+      title, url: parsed.href, description: "", category_id: category.id,
       author: interaction.user.username.slice(0, 32), source: "discord"
-    }).select("id").single();
+    });
     if (error) throw error;
 
     const channelId = process.env.LINKS_CHANNEL_ID;
@@ -60,8 +57,7 @@ client.on("interactionCreate", async interaction => {
       if (channel && channel.isTextBased()) {
         const embed = new EmbedBuilder()
           .setColor(0x8b5cf6).setTitle(title).setURL(parsed.href)
-          .setDescription(description || "Shared from Discord.")
-          .addFields({ name: "Category", value: categoryName, inline: true }, { name: "Shared by", value: interaction.user.username, inline: true })
+          .addFields({ name: "Shared by", value: interaction.user.username, inline: true })
           .setFooter({ text: "Nightfall Links" });
         await channel.send({ embeds: [embed] });
       }
